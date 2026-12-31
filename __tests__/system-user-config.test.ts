@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getSystemUserConfig, validateSystemUserToken } from "@/lib/meta/system-user-config";
 
-const env = { ALLOWED_EMAILS: "Owner@example.com", META_SYSTEM_USER_ACCESS_TOKEN: "test-token",
+const env = { NODE_ENV: "test" as const, ALLOWED_EMAILS: "Owner@example.com", META_SYSTEM_USER_ACCESS_TOKEN: "test-token",
   META_APP_ID: "1", META_PAGE_ID: "2", META_IG_USER_ID: "3", FACEBOOK_APP_SECRET: "test-secret" };
 
 describe("manual System User configuration", () => {

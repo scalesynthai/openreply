@@ -56,12 +56,15 @@ export default function SettingsPage() {
     null
   );
   const [loading, setLoading] = useState(true);
+  const [systemUserEnabled, setSystemUserEnabled] = useState(false);
+  const [systemUserError, setSystemUserError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
   const [memberError, setMemberError] = useState<string | null>(null);
 
   useEffect(() => {
+    fetch("/api/instagram/system-user").then(res => res.json()).then(payload => setSystemUserEnabled(payload.enabled === true)).catch(() => {});
     Promise.all([
       fetch("/api/dashboard/stats").then((res) => res.json()),
       fetch("/api/workspace/members").then((res) => res.json()),
@@ -72,6 +75,24 @@ export default function SettingsPage() {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  async function connectSystemUser(subscribe: boolean) {
+    setSystemUserError(null);
+    setBusy("system-user");
+    try {
+      const res = await fetch("/api/instagram/system-user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscribe }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.success) setSystemUserError(payload.error ?? "Could not connect configured account");
+      else if (subscribe && !payload.webhookSubscribed) setSystemUserError("Account imported, but webhook subscription failed. Check Meta callback and permissions.");
+      else window.location.reload();
+    } catch {
+      setSystemUserError("Could not connect configured account");
+    } finally { setBusy(null); }
+  }
 
   async function refreshMembers() {
     const res = await fetch("/api/workspace/members");
@@ -220,6 +241,17 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {systemUserEnabled && (
+          <div className="mt-6 border-t border-border pt-4 space-y-3">
+            <p className="text-sm font-medium">Configured Meta System User</p>
+            <p className="text-xs text-muted">Import the account from server environment settings. Only subscribe after configuring the Meta callback and confirming it will not disrupt an existing integration.</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" disabled={busy === "system-user"} onClick={() => void connectSystemUser(false)} className="rounded bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Import configured account</button>
+              <button type="button" disabled={busy === "system-user"} onClick={() => { if (confirm("Subscribe this account to the app webhooks? Confirm the Meta callback is set up.")) void connectSystemUser(true); }} className="rounded border border-border px-4 py-2 text-sm font-medium disabled:opacity-50">Import and subscribe</button>
+            </div>
+            {systemUserError && <p className="text-sm text-error">{systemUserError}</p>}
+          </div>
+        )}
         <div className="mt-6 pt-4 border-t border-border flex gap-3">
           <a
             href="/api/instagram/connect"

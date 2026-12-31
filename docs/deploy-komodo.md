@@ -23,3 +23,9 @@ Any-post campaigns match incoming events across posts and reels; specific matchi
 #155 and #156 change schema or delivery semantics and require migration/integration validation; #158 adds short in-worker retries; #145 and #146 change authentication; #140 assumes externally managed databases and a standalone Caddy proxy. The Komodo-specific stack avoids those assumptions. Larger API, UI, draft and Zernio changes are not necessary for the direct Meta MVP.
 
 No Instagram account was connected during this code integration. Run the CI suite, then verify with real consenting test accounts before enabling campaigns.
+
+## Optional manual Meta System User connection
+
+Set `META_SYSTEM_USER_ACCESS_TOKEN`, `META_APP_ID`, `META_PAGE_ID`, `META_IG_USER_ID`, `FACEBOOK_APP_SECRET`, and a single allowed email in `ALLOWED_EMAILS` (or set `META_SYSTEM_USER_OWNER_EMAIL` to an address also in that allowlist). Keep OAuth variables empty if using only manual import. After logging in as the named workspace owner, Settings shows an import button. The token is checked against Meta's debug endpoint, required permissions, and the Page/Instagram link; it is encrypted in the database and uses the existing Unified Graph API transport. Rotate/change tokens by updating Komodo and re-importing. No secret is sent to the browser.
+
+Import alone makes no webhook subscription change. Verify the app-level callback first, particularly if another integration uses that Meta app; then explicitly choose Import and subscribe. Test with a consenting follower and non-follower before activating campaigns. Conversation retrieval does not prove private replies or follower verification; an unknown status remains locked. This feature is not a workaround for Meta permission or consent rules.

@@ -7,7 +7,7 @@ import { getMetaGraphApiVersion, requireEnv } from "@/lib/env";
  */
 export type MetaAuth =
   | string
-  | { accessToken: string; unifiedLogin?: boolean };
+  | { accessToken: string; unifiedLogin?: boolean; instagramId?: string };
 
 function tokenOf(auth: MetaAuth): string {
   return typeof auth === "string" ? auth : auth.accessToken;
@@ -303,6 +303,49 @@ export async function sendDirectMessageWithButton(
 }
 
 /**
+ * The self-hosted System User can send Instagram messages directly, but Meta's
+ * messaging user-profile endpoint requires a Page-scoped token. Resolve it
+ * using the account's own System User token, and verify the Page is linked to
+ * that exact Instagram account before using it. Other login modes are unchanged.
+ * Never cache a follower result or log/cache the Page access token.
+ */
+async function followerProfileToken(auth: MetaAuth): Promise<string | null> {
+  const token = tokenOf(auth);
+  const pageId = process.env.META_PAGE_ID?.trim();
+  const instagramId = process.env.META_IG_USER_ID?.trim();
+  const configuredToken = process.env.META_SYSTEM_USER_ACCESS_TOKEN?.trim();
+  if (
+    typeof auth === "string" || !auth.unifiedLogin ||
+    !configuredToken || token !== configuredToken
+  ) return token;
+
+  if (
+    !pageId || !/^\d+$/.test(pageId) ||
+    !instagramId || auth.instagramId !== instagramId
+  ) return null;
+
+  const url = new URL(`${facebookGraphBase()}/${pageId}`);
+  url.searchParams.set("fields", "id,instagram_business_account,access_token");
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    console.warn("[Meta follower profile] Page token lookup failed", { status: response.status });
+    return null;
+  }
+  const data = await response.json();
+  if (
+    data?.error ||
+    data?.id !== pageId ||
+    data?.instagram_business_account?.id !== instagramId ||
+    typeof data?.access_token !== "string" || !data.access_token
+  ) return null;
+  return data.access_token;
+}
+
+/**
  * Check whether a user (by their IGSID) follows the business account, via the
  * Instagram Messaging profile API. Available for users in an active
  * conversation (e.g. after a private reply or a button tap). Returns true or
@@ -313,17 +356,27 @@ export async function getUserFollowStatus(
   auth: MetaAuth,
   recipientId: string
 ): Promise<boolean | null> {
-  const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${recipientId}`);
   url.searchParams.set("fields", "is_user_follow_business");
 
   try {
+    const accessToken = await followerProfileToken(auth);
+    if (!accessToken) return null;
     const response = await fetch(url.toString(), {
       method: "GET",
       headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return null;
     const data = await response.json();
+    if (!response.ok || data?.error) {
+      console.warn("[Meta follower profile] Verification unavailable", {
+        status: response.status,
+        code: data?.error?.code,
+        subcode: data?.error?.error_subcode,
+      });
+      return null;
+    }
     return typeof data?.is_user_follow_business === "boolean"
       ? data.is_user_follow_business
       : null;

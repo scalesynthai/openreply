@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/client", () => ({
   prisma: { zernioConnection: { findUnique: vi.fn() } },
 }));
@@ -368,4 +368,57 @@ it('treats a lost public-reply response as unconfirmed instead of safe to repeat
   respond({ data: {} });
   await expect(sendCommentReply({ context, commentId: 'comment', postId: 'post', message: 'Thanks' })).rejects.toMatchObject({ name: 'ZernioDeliveryUnconfirmedError' });
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+describe("System User follower profile authentication", () => {
+  const context = {
+    provider: "META" as const, accessToken: "system-test-token",
+    instagramId: "123456", unifiedLogin: true,
+  };
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("META_SYSTEM_USER_ACCESS_TOKEN", "system-test-token");
+    vi.stubEnv("META_PAGE_ID", "654321");
+    vi.stubEnv("META_IG_USER_ID", "123456");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  function linkedPage() {
+    respond({ id: "654321", instagram_business_account: { id: "123456" }, access_token: "page-test-token" });
+  }
+
+  it.each([true, false])("checks the actual boolean %s with the linked Page token", async (status) => {
+    linkedPage();
+    respond({ is_user_follow_business: status });
+    expect(await getUserFollowStatus({ context, recipientId: "person" })).toBe(status);
+    expect(fetchMock.mock.calls[0][0]).toContain("/654321?");
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer system-test-token");
+    expect(fetchMock.mock.calls[1][0]).toContain("/person?");
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer page-test-token");
+    expect(fetchMock.mock.calls[1][1].cache).toBe("no-store");
+  });
+
+  it("fails closed when the Page links to a different Instagram account", async () => {
+    respond({ id: "654321", instagram_business_account: { id: "other" }, access_token: "page-test-token" });
+    expect(await getUserFollowStatus({ context, recipientId: "person" })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never uses the configured token for a different account", async () => {
+    expect(await getUserFollowStatus({ context: { ...context, instagramId: "other" }, recipientId: "person" })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when Meta requires messaging consent", async () => {
+    linkedPage();
+    respond({ error: { code: 230 } }, 400);
+    expect(await getUserFollowStatus({ context, recipientId: "person" })).toBeNull();
+  });
+
+  it("fails closed if Meta omits the boolean", async () => {
+    linkedPage();
+    respond({ id: "person" });
+    expect(await getUserFollowStatus({ context, recipientId: "person" })).toBeNull();
+  });
 });

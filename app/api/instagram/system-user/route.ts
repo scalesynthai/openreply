@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
-import { getBaseUrl, getMetaGraphApiVersion } from "@/lib/env";
+import { getBaseUrl, getMetaGraphApiVersion, getMissingInstagramOAuthEnv } from "@/lib/env";
 import { debugToken, subscribeInstagramAccountToWebhooks } from "@/lib/meta/client";
 import { encryptToken } from "@/lib/meta/oauth";
 import { getSystemUserConfig, validateSystemUserToken } from "@/lib/meta/system-user-config";
@@ -25,7 +25,7 @@ async function authorizedOwner(ownerEmail: string) {
 export async function GET() {
   const config = getSystemUserConfig();
   const enabled = !!config && !!(await authorizedOwner(config.ownerEmail));
-  return NextResponse.json({ success: true, enabled });
+  return NextResponse.json({ success: true, enabled, ...(enabled && config ? { instagramId: config.instagramId, oauthConfigured: getMissingInstagramOAuthEnv().length === 0 } : {}) });
 }
 
 async function graphGet<T>(path: string, token: string, fields?: string) {

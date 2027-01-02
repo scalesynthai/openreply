@@ -57,6 +57,8 @@ export default function SettingsPage() {
   );
   const [loading, setLoading] = useState(true);
   const [systemUserEnabled, setSystemUserEnabled] = useState(false);
+  const [systemUserInstagramId, setSystemUserInstagramId] = useState<string | null>(null);
+  const [oauthConfigured, setOauthConfigured] = useState<boolean | null>(null);
   const [systemUserError, setSystemUserError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -64,7 +66,11 @@ export default function SettingsPage() {
   const [memberError, setMemberError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/instagram/system-user").then(res => res.json()).then(payload => setSystemUserEnabled(payload.enabled === true)).catch(() => {});
+    fetch("/api/instagram/system-user").then(res => res.json()).then(payload => {
+      setSystemUserEnabled(payload.enabled === true);
+      setSystemUserInstagramId(typeof payload.instagramId === "string" ? payload.instagramId : null);
+      setOauthConfigured(typeof payload.oauthConfigured === "boolean" ? payload.oauthConfigured : null);
+    }).catch(() => {});
     Promise.all([
       fetch("/api/dashboard/stats").then((res) => res.json()),
       fetch("/api/workspace/members").then((res) => res.json()),
@@ -88,7 +94,7 @@ export default function SettingsPage() {
       const payload = await res.json();
       if (!res.ok || !payload.success) setSystemUserError(payload.error ?? "Could not connect configured account");
       else if (subscribe && !payload.webhookSubscribed) setSystemUserError("Account imported, but webhook subscription failed. Check Meta callback and permissions.");
-      else window.location.reload();
+      else window.location.replace("/settings");
     } catch {
       setSystemUserError("Could not connect configured account");
     } finally { setBusy(null); }
@@ -149,6 +155,7 @@ export default function SettingsPage() {
   }
 
   const accounts = data?.instagramAccounts ?? [];
+  const configuredAccount = accounts.find(account => account.provider === "META" && account.instagramId === systemUserInstagramId);
   const canManageMembers =
     membersData?.currentUserRole === "OWNER" ||
     membersData?.currentUserRole === "ADMIN";
@@ -159,7 +166,7 @@ export default function SettingsPage() {
           Needs a Suspense boundary: useSearchParams in a prerendered client
           page fails the production build without one. */}
       <Suspense fallback={null}>
-        <InstagramConnectNotice />
+        <InstagramConnectNotice ignoreMisconfigured={systemUserEnabled && !!configuredAccount && oauthConfigured === false} />
       </Suspense>
 
       <section className="panel rounded p-4 sm:p-6 space-y-3">
@@ -249,16 +256,19 @@ export default function SettingsPage() {
               <button type="button" disabled={busy === "system-user"} onClick={() => void connectSystemUser(false)} className="rounded bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Import configured account</button>
               <button type="button" disabled={busy === "system-user"} onClick={() => { if (confirm("Subscribe this account to the app webhooks? Confirm the Meta callback is set up.")) void connectSystemUser(true); }} className="rounded border border-border px-4 py-2 text-sm font-medium disabled:opacity-50">Import and subscribe</button>
             </div>
+            {configuredAccount && !configuredAccount.webhookSubscribed && <p className="text-sm text-warning">Account imported, but webhooks are pending. New comment and message events require a configured Meta callback and subscription.</p>}
             {systemUserError && <p className="text-sm text-error">{systemUserError}</p>}
           </div>
         )}
         <div className="mt-6 pt-4 border-t border-border flex gap-3">
-          <a
+          {systemUserEnabled && oauthConfigured === false ? (
+            <p className="text-sm text-muted">Instagram OAuth is optional for your configured System User account. Use the import controls above.</p>
+          ) : <a
             href="/api/instagram/connect"
             className="px-4 py-2 rounded text-sm font-medium transition-colors bg-accent text-white hover:bg-accent-hover"
           >
             {t("Connect using your own Meta app")}
-          </a>
+          </a> }
         </div>
       </section>
 

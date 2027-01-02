@@ -39,7 +39,7 @@ const MESSAGES: Record<string, { tone: Tone; title: StaticMessageKey; detail: St
   },
 };
 
-export function InstagramConnectNotice() {
+export function InstagramConnectNotice({ ignoreMisconfigured = false }: { ignoreMisconfigured?: boolean } = {}) {
   const { t } = useI18n();
   const searchParams = useSearchParams();
   const status = searchParams.get("instagram");
@@ -47,6 +47,7 @@ export function InstagramConnectNotice() {
   if (!status) return null;
 
   if (status === "misconfigured") {
+    if (ignoreMisconfigured) return null;
     const missing = (searchParams.get("missing") ?? "")
       .split(",")
       .filter(Boolean);

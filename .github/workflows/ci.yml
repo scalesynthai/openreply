@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
 
+# Prevent a superseded commit from publishing a moving tag after a newer push.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: TypeScript checks
@@ -81,9 +86,9 @@ jobs:
         with:
           images: ghcr.io/scalesynthai/openreply
           tags: |
-            type=raw,value=komodo-hardening
             type=sha,prefix=sha-,format=long
       - uses: docker/build-push-action@v5
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -92,3 +97,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Promote verified image to moving deployment tags
+        env:
+          IMAGE: ghcr.io/scalesynthai/openreply
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # Publish only after the immutable, multi-platform build succeeds.
+          # Do not let an older run overwrite the current branch's moving tags.
+          current="$(git ls-remote origin refs/heads/komodo-hardening | cut -f1)"
+          if [ "$current" != "$GITHUB_SHA" ]; then
+            echo "Branch advanced; skipping promotion of superseded build."
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:komodo-hardening" "$IMAGE@$DIGEST"
+          for tag in latest komodo-hardening "sha-$GITHUB_SHA"; do
+            actual="$(docker buildx imagetools inspect "$IMAGE:$tag" | awk '$1 == "Digest:" {print $2; exit}')"
+            echo "$tag: $actual"
+            test "$actual" = "$DIGEST"
+          done

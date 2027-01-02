@@ -1,7 +1,8 @@
 # Komodo: deploy a prebuilt GHCR image, not a local Docker build.
 # Populate the stack environment from deploy/komodo.env.example.
 x-app: &app
-  image: ${OPENREPLY_IMAGE:-ghcr.io/scalesynthai/openreply:komodo-hardening}
+  image: ${OPENREPLY_IMAGE:-ghcr.io/scalesynthai/openreply:latest}
+  pull_policy: always
   restart: unless-stopped
   env_file: .env
   environment: &app-env
